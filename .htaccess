@@ -1,0 +1,14 @@
+# Protect environment configuration files (.env, .env.*).
+<FilesMatch "(?i)^\.env(\..*)?$">
+    Require all denied
+</FilesMatch>
+
+# Protect bridge tokens, including tcp.token and token.token.
+<FilesMatch "(?i)\.token$">
+    Require all denied
+</FilesMatch>
+
+# Protect cached bridge IP and cached room/state data.
+<FilesMatch "(?i)^(tcp\.ip|system\.json)$">
+    Require all denied
+</FilesMatch>
