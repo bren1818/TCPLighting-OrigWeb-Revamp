@@ -24,29 +24,50 @@ old-firmware cipher workaround, and the configured `tcp.token`).
 
 ## Quick deployment
 
-1. Copy the contents of `merged_web_interface/` to your web root (or a subfolder
+1. Copy the contents of this project to your web root (or a subfolder
    served by PHP).
-2. Edit `.env`:
-   - `LIGTHING_BRIDGE_IP` - bridge IP (default is the existing `192.168.1.115`) or
-     `auto`/blank to discover it on the local subnet.
-   - `LIGHTING_BRIDGE_PORT` - `443` for current firmware, `80` for legacy HTTP
-     firmware.
-   - `USE_TOKEN_FILE` / `tcp.token` - by default a token is read from `tcp.token`
-     and written back if the app has to log in to obtain a fresh one. You can also
-     set `USE_TOKEN_FILE=0` and put the token directly in `TOKEN`.
+2. Optional: create `.env` to override the defaults in `config.inc.php`:
+   - `LIGTHING_BRIDGE_IP` - bridge IP, or `auto`/blank (the default) to discover it
+     on the local subnet.
+   - `LIGHTING_BRIDGE_PORT` - `443` (the default) for current firmware, `80` for
+     legacy HTTP firmware.
+   - `USE_TOKEN_FILE` / `tcp.token` - by default (`1`) a token is read from
+     `tcp.token` and written back if the app has to log in to obtain a fresh one.
+     You can also set `USE_TOKEN_FILE=0` and put the token directly in `TOKEN`.
    - `USER_EMAIL` / `USER_PASSWORD` - optional fallback bridge credentials used only
      when `tcp.token` is missing or rejected. If blank, the app tries the bridge's
      local web default (`admin` / `admin`).
 3. Ensure the web-server user can write `tcp.token`, `tcp.ip`, `logs/`, and (if
    created) `system.json` so token refresh, discovery caching, and logging work.
 4. Open the site root in a browser (`http://<server>/` or
-   `http://<server>/index.html`). No bridge login is required in the browser: the UI's
-   startup `GWRLogin` is answered locally with the server-side bridge token.
-5. Optional: `php -l api.php GopServer.php Bridge.php include.php config.inc.php`
+   `http://<server>/index.php`). On first run, `index.php` checks for `tcp.ip` and
+   `tcp.token`; if missing, it attempts bridge discovery and login and shows the
+   bridge sync page when needed (see below). Once those files exist, the UI loads
+   normally and no bridge login is required in the browser: the UI's startup
+   `GWRLogin` is answered locally with the server-side bridge token.
+5. Optional: `php -l index.php api.php GopServer.php Bridge.php include.php config.inc.php`
    to verify syntax on the target host.
 
-The `.env` file is read by `config.inc.php` and is never served by Apache because of
-`.htaccess`. Do not commit real bridge tokens to shareable copies.
+The `.env` file is optional and is never served by Apache because of `.htaccess`.
+Do not commit real bridge tokens to shareable copies.
+
+## Bridge setup and sync mode
+
+`index.php` is the web entry point. Before sending the lighting UI HTML, it checks
+whether the bridge IP (`tcp.ip`) and token (`tcp.token`) are available:
+
+- If both files exist with a valid cached IPv4 address and non-empty token, the
+  normal UI HTML is served unchanged.
+- Otherwise `index.php` calls `getLightingBridgeIP()` to discover the bridge and
+  save `tcp.ip`, then attempts `GWRLogin` using `USER_EMAIL`/`USER_PASSWORD` when
+  configured and falling back to `admin`/`admin`. When a token is returned, it is
+  saved to `tcp.token` and the page redirects to `index.php` to load the UI.
+- If the bridge is found but does not return a token, the gateway is not in sync
+  mode. `index.php` displays a setup page instructing the user to press the
+  physical **SYNC** button on the gateway, then refresh the page. Refreshing after
+  pressing SYNC lets the page obtain and save the token and continue automatically.
+- If the bridge cannot be found, or the folder is not writable, the setup page
+  explains what to fix and provides a Refresh button.
 
 ## How requests flow
 
@@ -76,6 +97,15 @@ GOP request.
   device/scene image paths resolve against those directories.
 - Local fallback XMLs remain at `xml/SceneGetIconList.xml`,
   `xml/UserGetListDefaultRooms.xml`, and `xml/UserGetListDefaultColors.xml`.
+- Settings > Firmware (`admin-firmware.html`): the **Update** and **Release Notes**
+  buttons were removed, along with their delegated click/AJAX handlers in
+  `Admin.registerEvent` (`js/default.js`). The tab now only shows the read-only
+  Current Version and Latest Version fields.
+- Browser caching: `index.php` sends no-cache/expired meta directives and its
+  CSS/JS URLs include a version query string; `.htaccess` also sends
+  `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`,
+  `Pragma: no-cache`, and a 1970 `Expires` header for PHP, HTML, JS, CSS, and XML
+  responses (including AJAX-loaded HTML fragments).
 - No CDN or external network asset is required by the UI.
 
 ## Login and account behavior
@@ -92,7 +122,7 @@ GOP request.
 
 ## JavaScript library upgrade assessment
 
-The extracted UI ships a tightly coupled legacy bundle in `js/core.js` (jQuery
+The extracted UI shipped with a tightly coupled legacy bundle in `js/core.js` (jQuery
 1.7.2 plus an older jQuery UI widget set) and service code in `js/default.js`.
 `bren1818Proj` ships jQuery 4.1.0 and jQuery UI 1.14.2 for its separate admin pages.
 
@@ -114,7 +144,7 @@ intact to preserve the original look and feel.
 
 ## Verification performed
 
-- `php -l` syntax check on `api.php`, `GopServer.php`, `Bridge.php`,
+- `php -l` syntax check on `index.php`, `api.php`, `GopServer.php`, `Bridge.php`,
   `include.php`, `config.inc.php`.
 - Unit tests of `GopServer::handle()` with a fake transport: login/token return,
   token replacement in single and batch payloads, batch response forwarding, raw
@@ -122,7 +152,7 @@ intact to preserve the original look and feel.
   responses, `AccountEdit`/`GWRLogout` local handling, and 401 re-login/retry.
 - End-to-end HTTP smoke test with a mock bridge: `GWRLogin`, single command, batch
   room package, `DeviceGetImage`, legacy `fx=getState`, and a headless Edge load of
-  `index.html` that issued `GWRLogin`, `GatewayGetInfo`, `SceneGetList` batch, and
+  `index.php` that issued `GWRLogin`, `GatewayGetInfo`, `SceneGetList` batch, and
   `RoomGetCarousel` batch through `api.php`.
 - Hardware testing was not possible in this environment. Only light-fixture
   equipment is available for on-site validation; other equipment types (thermostats,
