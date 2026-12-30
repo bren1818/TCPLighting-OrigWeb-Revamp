@@ -14,9 +14,9 @@
 </FilesMatch>
 
 # Prevent stale browser caches for the app shell, HTML fragments, scripts,
-# styles and XML resources. mod_headers is enabled in XAMPP Apache.
+# styles, XML resources and PHP entry points. mod_headers is enabled in XAMPP Apache.
 <IfModule mod_headers.c>
-    <FilesMatch "(?i)\.(html|js|css|xml)$">
+    <FilesMatch "(?i)\.(php|html|js|css|xml)$">
         Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
         Header set Pragma "no-cache"
         Header set Expires "Thu, 01 Jan 1970 00:00:00 GMT"

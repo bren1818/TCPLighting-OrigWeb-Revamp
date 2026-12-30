@@ -94,10 +94,155 @@ function getLocalSubnetPrefixes(){
 
 function findHostsWithOpenPort($candidateIPs, $port, $timeoutMs = null){
 	if( $timeoutMs === null ){ $timeoutMs = defined('BRIDGE_DISCOVERY_TIMEOUT_MS') ? BRIDGE_DISCOVERY_TIMEOUT_MS : 400; }
+	$timeoutMs = max(1, (int)$timeoutMs);
 
 	$found = array();
 	$queue = array_values(array_unique($candidateIPs));
 
+	//Use the sockets extension when available. On Windows, closing pending async
+	//stream sockets with fclose() blocks ~500ms per socket, making a /24 scan take minutes.
+	if( function_exists('socket_create') ){
+		foreach( array_chunk($queue, 64) as $batch ){
+			$sockets = array();
+			foreach( $batch as $ip ){
+				if( ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ){
+					continue;
+				}
+				$sock = @socket_create(AF_INET, SOCK_STREAM, SOL_TCP);
+				if( ! $sock ){
+					continue;
+				}
+				@socket_set_nonblock($sock);
+				$connected = @socket_connect($sock, $ip, $port);
+				if( $connected === true ){
+					$found[] = $ip;
+					@socket_close($sock);
+					continue;
+				}
+				$err = socket_last_error($sock);
+				//Windows WSAEWOULDBLOCK (10035), POSIX EINPROGRESS (115/36).
+				if( $err !== 10035 && $err !== 115 && $err !== 36 ){
+					@socket_clear_error($sock);
+					@socket_close($sock);
+					continue;
+				}
+				@socket_clear_error($sock);
+				$sockets[] = array('sock' => $sock, 'ip' => $ip);
+			}
+
+			if( empty($sockets) ){
+				continue;
+			}
+
+			$deadline = microtime(true) + ($timeoutMs / 1000);
+			while( ! empty($sockets) && microtime(true) < $deadline ){
+				$read = null;
+				$write = array();
+				$except = array();
+				foreach( $sockets as $entry ){
+					$write[] = $entry['sock'];
+					$except[] = $entry['sock'];
+				}
+				$remaining = max(0, $deadline - microtime(true));
+				$seconds = (int)floor($remaining);
+				$microseconds = (int)(($remaining - $seconds) * 1000000);
+				$ready = @socket_select($read, $write, $except, $seconds, $microseconds);
+				if( $ready === false ){
+					@socket_clear_error();
+					break;
+				}
+				if( $ready > 0 ){
+					foreach( $sockets as $index => $entry ){
+						$sock = $entry['sock'];
+						if( in_array($sock, $write, true) ){
+							$failed = in_array($sock, $except, true);
+							if( ! $failed && @socket_get_option($sock, SOL_SOCKET, SO_ERROR) === 0 ){
+								$found[] = $entry['ip'];
+							}
+							@socket_close($sock);
+							unset($sockets[$index]);
+						} elseif( in_array($sock, $except, true) ){
+							@socket_close($sock);
+							unset($sockets[$index]);
+						}
+					}
+				}
+			}
+
+			foreach( $sockets as $entry ){
+				@socket_close($entry['sock']);
+			}
+		}
+		return $found;
+	}
+
+	//Use curl_multi when the sockets extension is unavailable (common on Windows/XAMPP).
+	if( function_exists('curl_multi_init') ){
+		$mh = curl_multi_init();
+		foreach( array_chunk($queue, 64) as $batch ){
+			$handles = array();
+			foreach( $batch as $ip ){
+				if( ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ){
+					continue;
+				}
+				$ch = curl_init();
+				curl_setopt_array($ch, array(
+					CURLOPT_URL => 'http://'.$ip.':'.$port.'/',
+					CURLOPT_CONNECT_ONLY => true,
+					CURLOPT_RETURNTRANSFER => true,
+					CURLOPT_FOLLOWLOCATION => false,
+					CURLOPT_CONNECTTIMEOUT_MS => $timeoutMs,
+					CURLOPT_TIMEOUT_MS => $timeoutMs,
+					CURLOPT_NOSIGNAL => true,
+					CURLOPT_PROXY => '',
+				));
+				curl_multi_add_handle($mh, $ch);
+				$handles[(int)$ch] = array('ch' => $ch, 'ip' => $ip, 'result' => null);
+			}
+
+			if( empty($handles) ){
+				continue;
+			}
+
+			do {
+				$status = curl_multi_exec($mh, $running);
+				if( $status !== CURLM_OK ){
+					break;
+				}
+				while( $info = curl_multi_info_read($mh) ){
+					$id = (int)$info['handle'];
+					if( isset($handles[$id]) ){
+						$handles[$id]['result'] = $info['result'];
+					}
+				}
+				if( $running ){
+					$selected = curl_multi_select($mh, 0.05);
+					if( $selected === -1 ){
+						usleep(5000);
+					}
+				}
+			} while( $running );
+
+			while( $info = curl_multi_info_read($mh) ){
+				$id = (int)$info['handle'];
+				if( isset($handles[$id]) ){
+					$handles[$id]['result'] = $info['result'];
+				}
+			}
+
+			foreach( $handles as $entry ){
+				if( $entry['result'] === CURLE_OK ){
+					$found[] = $entry['ip'];
+				}
+				curl_multi_remove_handle($mh, $entry['ch']);
+				curl_close($entry['ch']);
+			}
+		}
+		curl_multi_close($mh);
+		return $found;
+	}
+
+	//Fallback for PHP builds without the sockets or curl extensions.
 	foreach( array_chunk($queue, 64) as $batch ){
 		$sockets = array();
 		foreach( $batch as $ip ){
