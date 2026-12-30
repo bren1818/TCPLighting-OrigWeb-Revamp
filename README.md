@@ -13,6 +13,14 @@ the same-origin `api.php`, which forwards it to the real bridge through bren1818
 `Bridge` transport (`getCurlReturn`: discovered/configured bridge IP, HTTPS with the
 old-firmware cipher workaround, and the configured `tcp.token`).
 
+## Description, Disclosure and Notes**
+
+- Boy a lot has changed in nearly 10 years when I first created the TCPLightingWebInterface project... Got married, had kids... https://github.com/bren1818/TCPLightingWebInterface, back then there was a lot of manual work to decompile the old app, look at the Commands, infer what they did and then create some PHP to mash that back together and send the crafted commands back to the bridge. Enter 2027, (well just about) and I finally have some time to look at this project again and now have some additional tooling available.
+- For this project, what I did was extract the old web interface from the bridge firmware (v2), then using OpenCode, merged some of the backend from my existing project to map with this source from the bridge into a "new old" web interface based on the bridge interface I never really had the chance to use. I also hade Open Code assist in re-mapping some of the commands I never implemented (full disclosure some of these things I'm unable to test not having all the hardware).
+- I then did some testing and bundled this up. Not all libraries (ie jQuery) are not up to date, but the project should work in a modern browser. Treat this as a proof of concept back-deployment / fun thing to tinker with.
+- I may or may not make updates to this as the goal was to restore the original web ui, which I think this achieves with minimal other changes.
+- This can work fine along side my other web interface project.
+
 ## Requirements
 
 - Web server with PHP (tested with PHP 8.4; PHP 7.4+ should work).
