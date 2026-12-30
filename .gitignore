@@ -1,2 +1,4 @@
 tcp.ip
 tcp.token
+system.json
+logs/API-Request.log

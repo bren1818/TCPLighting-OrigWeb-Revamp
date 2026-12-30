@@ -110,14 +110,8 @@
 		}
 
 		if($type == "all"){
-
 			APILog('- '. $function. ' '. $type . ' to: ' . (( $val == 1) ? 'on' : ( ($val == 0) ? 'off' : $val . '% brightness' )) );
 		}
-
-
-
-
-
 
 		if($function === 'getDeviceState' || $function === 'getRoomState'){
 			$targets = $function === 'getDeviceState' ? $bridge->lights() : $bridge->rooms();
